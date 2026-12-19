@@ -1,9 +1,15 @@
-// Show logged-in username & Logout button in navbar
+const socket = io();
 const token = localStorage.getItem("token");
 const loggedInUser = localStorage.getItem("username");
 const authNav = document.getElementById("authNav");
 
-if (token && loggedInUser && authNav) {
+// Redirect unauthenticated visitors to Login / Sign Up
+if (!token || !loggedInUser) {
+    window.location.href = "/login.html";
+}
+
+// Show logged-in username & Logout button
+if (authNav && loggedInUser) {
     authNav.innerHTML = `<span>Hi, ${loggedInUser}</span> | <a href="#" id="logoutBtn">Logout</a>`;
     document.getElementById("logoutBtn").addEventListener("click", (e) => {
         e.preventDefault();
@@ -13,9 +19,139 @@ if (token && loggedInUser && authNav) {
     });
 }
 
-// Fetch NBA players from backend proxy
+let activeRoomId = null;
+let draftedPlayerIds = new Set();
+let currentSearchQuery = "james";
+
+const roomBrowserSection = document.getElementById("roomBrowserSection");
+const draftRoomWrapper = document.getElementById("draftRoomWrapper");
+const turnBanner = document.getElementById("turnBanner");
+
+// 1. Render Available Rooms & Live Player Counts
+socket.on("roomsList", (rooms) => {
+    const grid = document.getElementById("roomsGrid");
+    if (!grid) return;
+
+    grid.innerHTML = rooms.map(room => {
+        const isFull = room.playerCount >= room.maxPlayers;
+        const statusText = room.started ? "Draft In Progress" : (isFull ? "Full" : "Open Lobby");
+        return `
+            <div class="room-card">
+                <div>
+                    <h4>${room.name}</h4>
+                    <p class="subtitle">Players: <strong>${room.playerCount} / ${room.maxPlayers}</strong></p>
+                    <span class="room-badge ${room.started ? "in-progress" : ""}">${statusText}</span>
+                </div>
+                <button class="btn-primary" ${room.started || isFull ? "disabled" : ""}
+                    onclick="joinDraftRoom('${room.id}')">
+                    Join Room
+                </button>
+            </div>
+        `;
+    }).join("");
+});
+
+function joinDraftRoom(roomId) {
+    activeRoomId = roomId;
+    socket.emit("joinRoom", { roomId, username: loggedInUser });
+    roomBrowserSection.classList.add("hidden");
+    draftRoomWrapper.classList.remove("hidden");
+    loadNbaPlayers("james");
+    loadMyRoster();
+}
+
+document.getElementById("leaveRoomBtn")?.addEventListener("click", () => {
+    activeRoomId = null;
+    draftRoomWrapper.classList.add("hidden");
+    roomBrowserSection.classList.remove("hidden");
+});
+
+document.getElementById("createRoomBtn")?.addEventListener("click", () => {
+    const roomName = document.getElementById("newRoomName").value.trim();
+    const maxPlayers = document.getElementById("newRoomMax").value;
+    socket.emit("createRoom", { roomName, maxPlayers });
+    document.getElementById("newRoomName").value = "";
+});
+
+// 2. Active Room State & Snake Draft Events
+socket.on("roomStateUpdate", ({ roomName, players, started, draftOrder, draftedIds, currentDrafter, round, pickInRound }) => {
+    document.getElementById("activeRoomTitle").textContent = roomName;
+    document.getElementById("lobbyList").innerHTML = players.map(name => `<li>🟢 ${name}</li>`).join("");
+
+    draftedPlayerIds = new Set(draftedIds || []);
+    if (started) {
+        renderDraftOrder(draftOrder);
+        updateTurnBanner(currentDrafter, round, pickInRound);
+    }
+    loadNbaPlayers(currentSearchQuery);
+});
+
+socket.on("draftStarted", ({ draftOrder, currentDrafter, round, pickInRound }) => {
+    renderDraftOrder(draftOrder);
+    updateTurnBanner(currentDrafter, round, pickInRound);
+});
+
+socket.on("playerDrafted", ({ playerApiId, playerName, draftedBy, nextDrafter, round, pickInRound }) => {
+    draftedPlayerIds.add(Number(playerApiId));
+    loadNbaPlayers(currentSearchQuery);
+
+    const feedList = document.getElementById("draftFeedList");
+    const li = document.createElement("li");
+    li.textContent = `${draftedBy} drafted ${playerName}`;
+    feedList.prepend(li);
+
+    if (nextDrafter) {
+        updateTurnBanner(nextDrafter, round, pickInRound);
+    }
+    if (draftedBy === loggedInUser) {
+        loadMyRoster();
+    }
+});
+
+socket.on("draftReset", () => {
+    draftedPlayerIds.clear();
+    document.getElementById("draftOrderRandomized").innerHTML = "";
+    document.getElementById("draftFeedList").innerHTML = "";
+    turnBanner.className = "turn-banner";
+    turnBanner.textContent = "Room reset! Click 'Shuffle & Start Snake Draft' when ready.";
+    loadNbaPlayers(currentSearchQuery);
+    loadMyRoster();
+});
+
+socket.on("draftError", (msg) => alert(msg));
+
+function renderDraftOrder(draftOrder) {
+    const el = document.getElementById("draftOrderRandomized");
+    el.innerHTML = draftOrder.map((name, i) => `<li>Slot #${i + 1}: ${name}</li>`).join("");
+}
+
+function updateTurnBanner(currentDrafter, round = 1, pickInRound = 1) {
+    if (!currentDrafter) return;
+    const roundLabel = `Round ${round}, Pick ${pickInRound}`;
+    if (currentDrafter === loggedInUser) {
+        turnBanner.className = "turn-banner your-turn";
+        turnBanner.textContent = `🐍 ${roundLabel} — YOUR TURN TO PICK (${loggedInUser})!`;
+    } else {
+        turnBanner.className = "turn-banner";
+        turnBanner.textContent = `⏳ ${roundLabel} — Waiting on ${currentDrafter}...`;
+    }
+}
+
+document.getElementById("startDraftBtn")?.addEventListener("click", () => {
+    if (activeRoomId) socket.emit("startSnakeDraft", activeRoomId);
+});
+
+document.getElementById("resetDraftBtn")?.addEventListener("click", () => {
+    if (activeRoomId && confirm("Reset this draft room and clear rosters?")) {
+        socket.emit("resetRoom", activeRoomId);
+    }
+});
+
+// 3. Search & Draft NBA Players
 async function loadNbaPlayers(searchQuery = "") {
+    currentSearchQuery = searchQuery;
     const tbody = document.getElementById("playerPoolBody");
+    if (!tbody) return;
     tbody.innerHTML = "<tr><td colspan='4'>Loading players...</td></tr>";
 
     try {
@@ -25,12 +161,19 @@ async function loadNbaPlayers(searchQuery = "") {
         tbody.innerHTML = "";
         (json.data || []).forEach(player => {
             const fullName = `${player.first_name} ${player.last_name}`;
+            const isDrafted = draftedPlayerIds.has(Number(player.id));
+
             const tr = document.createElement("tr");
             tr.innerHTML = `
                 <td>${fullName}</td>
                 <td>${player.position || "N/A"}</td>
                 <td>${player.team?.abbreviation || "FA"}</td>
-                <td><button onclick="draftPlayer(${player.id}, '${fullName.replace(/'/g, "\\'")}')">Draft</button></td>
+                <td>
+                    <button class="btn-primary" ${isDrafted ? "disabled" : ""}
+                        onclick="draftPlayer(${player.id}, '${fullName.replace(/'/g, "\\'")}')">
+                        ${isDrafted ? "Drafted" : "Draft"}
+                    </button>
+                </td>
             `;
             tbody.appendChild(tr);
         });
@@ -39,34 +182,23 @@ async function loadNbaPlayers(searchQuery = "") {
     }
 }
 
-// Draft a player and save to Supabase
 async function draftPlayer(playerApiId, playerName) {
-    if (!token) {
-        alert("Please log in to draft players!");
-        window.location.href = "/login.html";
-        return;
-    }
-
     const res = await fetch("/api/draft/pick", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${token}`
         },
-        body: JSON.stringify({ playerApiId, playerName })
+        body: JSON.stringify({ playerApiId, playerName, roomId: activeRoomId })
     });
 
     const data = await res.json();
-    if (res.ok) {
-        loadMyRoster();
-    } else {
+    if (!res.ok) {
         alert(data.message || "Could not draft player.");
     }
 }
 
-// Load saved roster from Supabase
 async function loadMyRoster() {
-    if (!token) return;
     const res = await fetch("/api/draft/my-roster", {
         headers: { "Authorization": `Bearer ${token}` }
     });
@@ -74,187 +206,10 @@ async function loadMyRoster() {
 
     const picks = await res.json();
     const rosterList = document.getElementById("myRosterList");
-    rosterList.innerHTML = picks.map((p, i) => `<li>Pick #${i + 1}: ${p.player_name}</li>`).join("");
+    rosterList.innerHTML = picks.map((p, i) => `<li>#${i + 1} — ${p.player_name}</li>`).join("");
 }
 
 document.getElementById("searchPlayerBtn")?.addEventListener("click", () => {
     const query = document.getElementById("playerSearchInput").value.trim();
     loadNbaPlayers(query);
 });
-
-// Initial load
-loadNbaPlayers("james");
-loadMyRoster();
-
-const minPlayers = 2; 
-
-const maxPlayers = 20; 
-
-//fn
-function handleNumberOfPlayers()
-{
-    let inputElement = document.getElementById("amountPlayers");
-    let inputValue = inputElement.value.trim();
-    const numberOfPlayers = Number(inputValue);
-    if(!validateNumberOfPlayers(numberOfPlayers)) return; 
-    generatePlayerNameInput(numberOfPlayers);
-}
-
-function validateNumberOfPlayers(number)
-{
-    if (number === 0 || number === "") 
-    {
-        alert("Value entered is empty");
-        return false;
-    }
-
-    if (isNaN(number)) 
-    {
-        alert("Number entered is not a number");
-        return false;
-    }
-
-    if (!Number.isInteger(number) || number < minPlayers) 
-    {
-        alert(`Please enter a whole number greater than or equal to ${minPlayers}`);
-        return false;
-    }
-
-    if (number > maxPlayers) 
-    {
-        alert(`Please enter a number less than or equal to ${maxPlayers}`);
-        return false;
-    }
-
-    if (number % 2 === 1) 
-    {
-        alert("Please enter an even number");
-        return false;
-    }
-
-    return true;
-}
-
-function generatePlayerNameInput(numberOfPlayers)
-{
-    const container = document.getElementById("playerInputs");
-
-    container.innerHTML = "";
-
-    for(let i = 1; i <= numberOfPlayers; i++)
-    {
-        const label = document.createElement('label');
-        const input = document.createElement('input'); 
-        const br = document.createElement('br');
-
-        input.id = `Player${i}`;
-        input.className = "playerNames";
-        input.type = "text";
-        input.placeholder = `Enter Player ${i} Name`;
-
-        label.setAttribute("for", input.id);
-        label.textContent = `Player ${i}`;
-
-        container.appendChild(label); 
-        container.appendChild(input);
-        container.appendChild(br);
-    }
-
-    const submitButton = document.createElement("button");
-    submitButton.textContent = "Submit Player Names";
-    submitButton.onclick = () => handleSubmitPlayerNames(container);
-    container.appendChild(submitButton);
-}
-
-function handleSubmitPlayerNames(container) 
-{
-    const inputs = container.getElementsByClassName("playerNames");
-
-    if(!validatePlayerNames(inputs)) return; 
-
-    const playerList = collectPlayerNames(inputs);
-    displayPlayerNames(playerList);
-
-    const randomizedList = randomizePlayerDraftOrder([...playerList]);
-    displayRandomizedOrder(randomizedList);
-}
-
-function validatePlayerNames(inputs)
-{
-    let validPattern = /^[A-Za-z\s]+$/;
-    const seenNames = new Set();
-
-
-    for(let i = 0; i < inputs.length; i++)
-    {
-        let currentName = inputs[i].value.trim(); 
-        if(currentName === "")
-        {
-            alert("Player names cannot be empty");
-            return false; 
-        }
-        
-        if(!validPattern.test(currentName))
-        {
-            alert(`"${currentName}" contains invalid characters`);
-            return false; 
-        }
-        
-        if(seenNames.has(currentName.toLowerCase()))
-        {
-            alert(`Duplicate name found: ${currentName}`);
-            return false; 
-        }
-
-        seenNames.add(currentName.toLowerCase());
-    }
-
-    return true; 
-}
-
-
-function collectPlayerNames(inputs)
-{
-    return Array.from(inputs).map(input => input.value.trim());
-}
-
-
-function displayPlayerNames(playerList)
-{
-    let displayNamesContainer = document.getElementById("draftOrder");
-    displayNamesContainer.innerHTML = "";
-    playerList.forEach((name, index) => 
-    {
-        const li = document.createElement("li");
-        li.textContent = `${index + 1}. ${name}`;
-        displayNamesContainer.appendChild(li);
-    }); 
-}
-
-//Fisher-Yates-Shuffle
-function randomizePlayerDraftOrder(playerList)
-{
-    for(let i = playerList.length - 1; i > 0; i--)
-    {
-        const indexJ = Math.floor((Math.random() * (i + 1)));
-        
-        [playerList[i], playerList[indexJ]] = [playerList[indexJ], playerList[i]]; 
-    }
-
-    return playerList; 
-}
-
-
-function displayRandomizedOrder(playerList)
-{
-    const randomizedDisplayContainer = document.getElementById("draftOrderRandomized");
-
-    randomizedDisplayContainer.innerHTML = "";
-
-    playerList.forEach((name, index) =>
-    {
-        const li = document.createElement("li");
-        li.textContent = `${index + 1}. ${name}`;
-        randomizedDisplayContainer.appendChild(li);
-    });
-}
