@@ -1,3 +1,91 @@
+// Show logged-in username & Logout button in navbar
+const token = localStorage.getItem("token");
+const loggedInUser = localStorage.getItem("username");
+const authNav = document.getElementById("authNav");
+
+if (token && loggedInUser && authNav) {
+    authNav.innerHTML = `<span>Hi, ${loggedInUser}</span> | <a href="#" id="logoutBtn">Logout</a>`;
+    document.getElementById("logoutBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        localStorage.removeItem("token");
+        localStorage.removeItem("username");
+        window.location.href = "/login.html";
+    });
+}
+
+// Fetch NBA players from backend proxy
+async function loadNbaPlayers(searchQuery = "") {
+    const tbody = document.getElementById("playerPoolBody");
+    tbody.innerHTML = "<tr><td colspan='4'>Loading players...</td></tr>";
+
+    try {
+        const res = await fetch(`/api/nba/players?search=${encodeURIComponent(searchQuery)}`);
+        const json = await res.json();
+
+        tbody.innerHTML = "";
+        (json.data || []).forEach(player => {
+            const fullName = `${player.first_name} ${player.last_name}`;
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${fullName}</td>
+                <td>${player.position || "N/A"}</td>
+                <td>${player.team?.abbreviation || "FA"}</td>
+                <td><button onclick="draftPlayer(${player.id}, '${fullName.replace(/'/g, "\\'")}')">Draft</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        tbody.innerHTML = "<tr><td colspan='4'>Error loading NBA players.</td></tr>";
+    }
+}
+
+// Draft a player and save to Supabase
+async function draftPlayer(playerApiId, playerName) {
+    if (!token) {
+        alert("Please log in to draft players!");
+        window.location.href = "/login.html";
+        return;
+    }
+
+    const res = await fetch("/api/draft/pick", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ playerApiId, playerName })
+    });
+
+    const data = await res.json();
+    if (res.ok) {
+        loadMyRoster();
+    } else {
+        alert(data.message || "Could not draft player.");
+    }
+}
+
+// Load saved roster from Supabase
+async function loadMyRoster() {
+    if (!token) return;
+    const res = await fetch("/api/draft/my-roster", {
+        headers: { "Authorization": `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+
+    const picks = await res.json();
+    const rosterList = document.getElementById("myRosterList");
+    rosterList.innerHTML = picks.map((p, i) => `<li>Pick #${i + 1}: ${p.player_name}</li>`).join("");
+}
+
+document.getElementById("searchPlayerBtn")?.addEventListener("click", () => {
+    const query = document.getElementById("playerSearchInput").value.trim();
+    loadNbaPlayers(query);
+});
+
+// Initial load
+loadNbaPlayers("james");
+loadMyRoster();
+
 const minPlayers = 2; 
 
 const maxPlayers = 20; 
