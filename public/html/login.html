@@ -4,34 +4,42 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="../css/login.css">
-    <title>Document</title>
+    <title>Login / Sign Up - Fantasy Draft</title>
 </head>
 <body>
-        <nav>
+    <nav>
         <div class="navbar-container">
-            <div class="logo">
-                MyLogo
-            </div>
+            <div class="logo">FantasyDraft</div>
             <ul class="nav-links">
-                <li><a href="#home">Home</a></li>
-                <li><a href="#news.html">News</a></li>
-                <li><a href="#contact">Contact</a></li>
-                <li><a href="../js/login.js">Login</a></li>
+                <li><a href="index.html">Home</a></li>
+                <li><a href="news.html">News</a></li>
+                <li><a href="contact.html">Contact</a></li>
+                <li><a href="login.html">Login</a></li>
             </ul>
         </div>
     </nav>
+
     <div id="login-container">
-        <h2>Login</h2>
-        <form id="loginForm">
-            <label for="username">Username:</label>
-            <input type="text" id="username" name="username" required>
-            <br><br>
-            <label for="password">Password:</label>
-            <input type="password" id="password" name="password" required>
-            <br><br>
-            <button type="submit">Login</button>    
+        <form id="authForm">
+            <h2 id="formTitle">Login</h2>
+
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" minlength="3" required>
+
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" minlength="6" required>
+
+            <p id="authMessage" class="auth-message"></p>
+
+            <button type="submit" id="submitBtn">Login</button>
+
+            <p class="toggle-text">
+                <span id="togglePrompt">Don't have an account?</span>
+                <button type="button" id="toggleModeBtn" class="link-btn">Sign Up</button>
+            </p>
         </form>
     </div>
 
+    <script src="../js/login.js"></script>
 </body>
 </html>
