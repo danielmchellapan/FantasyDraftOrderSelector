@@ -3,47 +3,64 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="../css/index.css">
-    <title>Player Draft</title>
+    <link rel="stylesheet" href="/css/index.css">
+    <title>NBA Fantasy Draft</title>
 </head>
 <body>
     <nav>
         <div class="navbar-container">
-            <div class="logo">
-                MyLogo
-            </div>
+            <div class="logo">FantasyDraft</div>
             <ul class="nav-links">
-                <li><a href="">Home</a></li>
-                <li><a href="">News</a></li>
-                <li><a href="">Contact</a></li>
-                <li><a href="">About</a></li>
-                <li><a href="login.html">Login</a></li>
+                <li><a href="/index.html">Home</a></li>
+                <li><a href="/news.html">News</a></li>
+                <li><a href="/contact.html">Contact</a></li>
+                <li id="authNav"><a href="/login.html">Login</a></li>
             </ul>
         </div>
     </nav>
-    <section>
-        <label for="amountPlayers">Amount of players</label>
-        <input type="number" id="amountPlayers" name="playersAmount">
-        <button onclick="handleNumberOfPlayers()">Save</button>
-    </section>
 
-    <section>
-        <div id="playerInputs"></div>
-        <!-- The submit button for player names will be dynamically created by JS -->
-    </section>
+    <main class="container">
+        <!-- Existing Draft Order Selector -->
+        <section class="card">
+            <h2>1. Draft Order Generator</h2>
+            <label for="amountPlayers">Amount of players (Even, 2–20):</label>
+            <input type="number" id="amountPlayers" min="2" max="20">
+            <button onclick="handleNumberOfPlayers()">Save</button>
 
-    <section>
-        <ul id="draftOrder"></ul>
-    </section>
-    
-    <br><br>
-    
-    <div>Randomized Order</div>
+            <div id="playerInputs"></div>
+            <ul id="draftOrder"></ul>
+            <h3>Randomized Order</h3>
+            <ul id="draftOrderRandomized"></ul>
+        </section>
 
-    <section>
-        <ul id="draftOrderRandomized"></ul>
-    </section>
+        <!-- NBA Player Search & Draft Table -->
+        <section class="card">
+            <h2>2. NBA Player Pool</h2>
+            <div class="search-bar">
+                <input type="text" id="playerSearchInput" placeholder="Search NBA player (e.g. Curry, Jokic)...">
+                <button id="searchPlayerBtn">Search</button>
+            </div>
 
-    <script src="../js/index.js"></script>
+            <table id="playerPoolTable">
+                <thead>
+                    <tr>
+                        <th>Player</th>
+                        <th>Pos</th>
+                        <th>Team</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="playerPoolBody"></tbody>
+            </table>
+        </section>
+
+        <!-- User's Saved Roster -->
+        <section class="card">
+            <h2>3. My Drafted Roster</h2>
+            <ul id="myRosterList"></ul>
+        </section>
+    </main>
+
+    <script src="/js/index.js"></script>
 </body>
 </html>
